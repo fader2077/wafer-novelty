@@ -36,14 +36,50 @@ def spearman_ci(a, b, groups, rng, by_group: bool) -> tuple[float, float]:
     return ci(out)
 
 
-def table(d: pd.DataFrame, col: str, fmt: str, agg: str = "mean") -> list[str]:
-    p = d.pivot_table(index="novel", columns="method", values=col, aggfunc=agg)[METHODS]
-    rows = ["| 新缺陷 | " + " | ".join(METHODS) + " |", "| --- |" + " ---: |" * len(METHODS)]
+def table(d: pd.DataFrame, col: str, fmt: str, agg: str = "mean", cols: list[str] = METHODS) -> list[str]:
+    p = d.pivot_table(index="novel", columns="method", values=col, aggfunc=agg)[cols]
+    rows = ["| 新缺陷 | " + " | ".join(cols) + " |", "| --- |" + " ---: |" * len(cols)]
     show = lambda v: "從未" if np.isinf(v) else format(v, fmt)  # noqa: E731
     rows += [f"| {k} | " + " | ".join(show(v) for v in r) + " |" for k, r in zip(p.index, p.to_numpy())]
     if agg == "mean":
         rows.append("| **平均** | " + " | ".join(f"**{show(v)}**" for v in p.mean()) + " |")
     return rows
+
+
+def fusion_section(d: pd.DataFrame, rng) -> list[str]:
+    """Addendum 1 of the plan: judged on seeds 3-7 only, never on the seeds that suggested it."""
+    assert sorted(d.seed.unique()) == [3, 4, 5, 6, 7] and len(d) == 8 * 5 * 7, len(d)
+    cols = ["CNN-kNN", "FM-kNN", "Fusion-kNN"]
+    cell = d.pivot_table(index=["novel", "seed"], columns="method", values="auroc_vs_patterns")
+    diff = (cell["Fusion-kNN"] - cell["CNN-kNN"]).unstack()
+    wins, lo_hi = int((diff.mean(axis=1) > 0).sum()), cluster_mean_ci(diff, rng)
+    ok = wins >= 6 and lo_hi[0] > 0
+    worse = [f"{k} {v:+.3f}" for k, v in diff.mean(axis=1).items() if v <= 0]
+    k = d[d.method.isin(cols)]
+    return ["## 追加一：兩種距離相加（只用新種子 3 到 7）", "",
+            f"Fusion-kNN 對 CNN-kNN：{wins}/8 種更高，平均差 {diff.to_numpy().mean():+.3f}，"
+            f"95% 區間 [{lo_hi[0]:+.3f}, {lo_hi[1]:+.3f}]。**{'成立' if ok else '不成立'}**。"
+            f"變差的圖樣：{'、'.join(worse) or '無'}。", "",
+            "### AUROC：新缺陷對已知缺陷", "", *table(k, "auroc_vs_patterns", ".3f", cols=cols), "",
+            "### 只複檢分數最高的 1%，抓到多少新缺陷", "", *table(k, "recall_at_1pct", ".1%", cols=cols), "",
+            "### 誤送檢率", "", *table(k, "flag_rate_known", ".2%", cols=cols), ""]
+
+
+def distance_vs_confidence(batches: dict[str, pd.DataFrame], rng) -> list[str]:
+    """Not registered: noticed in seeds 0-2, then repeated on seeds 3-7."""
+    out = ["## 事後觀察：特徵距離對模型信心（未預先登記）", "",
+           "同一個 CNN，只換新穎分數。第一批是發現時的種子，第二批是之後才跑的新種子。", "",
+           "| 種子 | 指標 | CNN-MSP | CNN-kNN | 較高的圖樣數 | 平均差 95% 區間 |",
+           "| --- | --- | ---: | ---: | ---: | ---: |"]
+    for label, d in batches.items():
+        for name, col, fmt in (("AUROC（對已知缺陷）", "auroc_vs_patterns", ".3f"),
+                               ("前 1% 複檢召回率", "recall_at_1pct", ".1%")):
+            c = d.pivot_table(index=["novel", "seed"], columns="method", values=col)
+            diff = (c["CNN-kNN"] - c["CNN-MSP"]).unstack()
+            lo, hi = cluster_mean_ci(diff, rng)
+            out.append(f"| {label} | {name} | {c['CNN-MSP'].mean():{fmt}} | {c['CNN-kNN'].mean():{fmt}} | "
+                       f"{int((diff.mean(axis=1) > 0).sum())}/8 | [{lo:+{fmt}}, {hi:+{fmt}}] |")
+    return out + [""]
 
 
 def main() -> None:
@@ -85,6 +121,11 @@ def main() -> None:
            "## 新缺陷出現第幾片後第一次送檢（三個種子的中位數）", "",
            *table(d, "delay", ".0f", "median"), "",
            "## 誤送檢率：不是新缺陷卻送檢", "", *table(d, "flag_rate_known", ".2%"), ""]
+    extra = ROOT / "results" / "fusion.csv"
+    if extra.is_file():
+        new = pd.read_csv(extra)
+        out += fusion_section(new, rng)
+        out += distance_vs_confidence({"0 到 2": d, "3 到 7": new}, rng)
     (ROOT / "results" / "SUMMARY.md").write_text("\n".join(out), encoding="utf-8")
     print("\n".join(out))
 
