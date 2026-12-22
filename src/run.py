@@ -113,6 +113,12 @@ def knn(q, ref):
                       for i in range(0, len(q), 2048)])
 
 
+def fuse(*pairs):
+    """Add distances after scaling each by its mean and spread on known validation wafers."""
+    z = [((t - v.mean()) / v.std(), (v - v.mean()) / v.std()) for t, v in pairs]
+    return sum(a for a, _ in z), sum(b for _, b in z)
+
+
 def delay(flag_novel: np.ndarray, rng) -> float:
     """Median number of new-defect wafers seen until one is sent for review."""
     if not flag_novel.any():
@@ -164,6 +170,7 @@ def one(data, novel: int, seed: int) -> list[dict]:
         "FM-kNN": (knn(dino[idx(te)], dino[idx(tr)]), knn(dino[idx(va)], dino[idx(tr)])),
         "Hand-kNN": (knn(hand[idx(te)], hand[idx(tr)]), knn(hand[idx(va)], hand[idx(tr)])),
     }
+    scores["Fusion-kNN"] = fuse(scores["CNN-kNN"], scores["FM-kNN"])
     yk, mask = remap.cpu().numpy()[y[te]], y[te] != novel
     f1 = {k: f1_score(yk[mask], l.argmax(1).cpu().numpy()[mask], average="macro")
           for k, l in (("CNN", lte), ("FM", pte))}
@@ -192,7 +199,7 @@ def main() -> None:
                 w.writeheader()
                 w.writerows(rows)
             print(seed, c, f"{time.time() - t:.0f}s",
-                  {r["method"]: round(r["auroc_vs_patterns"], 3) for r in rows[-6:]}, flush=True)
+                  {r["method"]: round(r["auroc_vs_patterns"], 3) for r in rows[-7:]}, flush=True)
 
 
 if __name__ == "__main__":
