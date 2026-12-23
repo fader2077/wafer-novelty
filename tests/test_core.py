@@ -35,3 +35,16 @@ def test_hand_features_ignore_quarter_turns():
 def test_delay():
     rng = np.random.default_rng(0)
     assert delay(np.ones(5, bool), rng) == 1 and delay(np.zeros(5, bool), rng) == float("inf")
+
+
+def test_dedupe_keeps_one_copy_and_drops_conflicting_labels():
+    from src.mixed import dedupe
+    x = np.zeros((5, 2, 2), np.uint8)
+    x[1] = x[2] = 1            # same map, same label: keep one
+    x[3] = x[4] = 2            # same map, different labels: keep none
+    assert dedupe(x, np.array([0, 1, 1, 2, 4])).tolist() == [0, 1]
+
+
+def test_pattern_names():
+    from src.mixed import name
+    assert name(0) == "none" and name(0b1000001) == "Center+Scratch"

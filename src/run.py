@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import time
 from pathlib import Path
 
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 K = 10
 NONE_CAP = 20_000          # defect-free training wafers; patterns are all kept
 EPOCHS = 15
+DUTY = float(os.environ.get("GPU_DUTY", 1))   # 0.4 = compute 40% of the time, to save power
 
 
 def lot_split(lot: np.ndarray, seed: int) -> np.ndarray:
@@ -66,14 +68,19 @@ def balanced_batches(y: torch.Tensor, bs: int, steps: int, g: torch.Generator):
         yield torch.multinomial(w, bs, replacement=True, generator=g)
 
 
-def train_cnn(x, y, n, seed):
+def train_cnn(x, y, n, seed, steps=None):
     torch.manual_seed(seed)
     g = torch.Generator(device="cuda").manual_seed(seed)
     net = Net(n).cuda().to(memory_format=torch.channels_last)
-    bs, steps = 256, EPOCHS * len(y) // 256
+    bs, steps = 256, steps or EPOCHS * len(y) // 256
     opt = torch.optim.AdamW(net.parameters(), 1e-3, weight_decay=0.05)
     sch = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-3, total_steps=steps)
+    t = time.perf_counter()
     for i, b in enumerate(balanced_batches(y, bs, steps, g)):
+        if DUTY < 1 and i % 5 == 4:
+            torch.cuda.synchronize()
+            time.sleep((time.perf_counter() - t) * (1 / DUTY - 1))
+            t = time.perf_counter()
         xb = torch.rot90(x[b], i % 4, (1, 2))
         if i % 8 >= 4:
             xb = xb.flip(2)
