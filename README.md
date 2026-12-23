@@ -43,6 +43,22 @@ flagged 70% to 77% of it. A threshold that works on one fab's data cannot be ass
 
 All 37 patterns: [results/MIXED.md](results/MIXED.md) (in Chinese).
 
+## Can it run on an ordinary CPU?
+
+Yes, with the full reference set. On WM-811K with three more seeds, and rules committed first
+(addendum 3):
+
+| Setup | Unseen defects flagged | Time per wafer | Registered claim |
+| --- | ---: | ---: | --- |
+| FP32 network, all 34,541 reference wafers | 40.8% | 2.1 ms | Baseline |
+| INT8 network, all reference wafers | 40.7% | 1.5 ms | No loss: supported |
+| INT8 network, 966 reference wafers | 33.3% | 0.4 ms | No loss: not supported |
+
+Static INT8 quantization made the file 3.8 times smaller and the network 2.6 times faster without
+hurting detection. Cutting the reference set did hurt, by up to 23 points for Random. It is also not
+needed: the full set takes 35 MB and 1.1 ms. Times are medians on one thread of an Intel i7-13700;
+nothing was run on an edge device. Details: [results/DEPLOY.md](results/DEPLOY.md) (in Chinese).
+
 ## Reproduce
 
 Python 3.11 and an NVIDIA GPU are needed. One cell of the experiment takes about 14 seconds on an
@@ -61,6 +77,9 @@ python -m src.run --seeds 3 4 5 6 7 --out fusion.csv
 python -m src.analyze
 python -m src.mixed
 python -m src.mixed report
+python -m src.deploy
+python -m src.deploy speed
+python -m src.deploy report
 python -m pytest tests
 ```
 
