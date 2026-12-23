@@ -54,7 +54,7 @@ Yes, with the full reference set. On WM-811K with three more seeds, and rules co
 | INT8 network, all reference wafers | 40.7% | 1.5 ms | No loss: supported |
 | INT8 network, 966 reference wafers | 33.3% | 0.4 ms | No loss: not supported |
 
-Static INT8 quantization made the file 3.8 times smaller and the network 2.6 times faster without
+Static INT8 quantization made the file 3.9 times smaller and the network 2.6 times faster without
 hurting detection. Cutting the reference set did hurt, by up to 23 points for Random. It is also not
 needed: the full set takes 35 MB and 1.1 ms. Times are medians on one thread of an Intel i7-13700;
 nothing was run on an edge device. Details: [results/DEPLOY.md](results/DEPLOY.md) (in Chinese).
